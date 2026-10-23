@@ -13,6 +13,7 @@ import httpx
 from bs4 import BeautifulSoup
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
 from infra.core.errors import UpstreamError
 from infra.core.network import default_client
 from infra.core.validation import require_identifier, require_text

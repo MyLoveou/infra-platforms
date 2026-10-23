@@ -4,6 +4,7 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
+
 from infra.core.errors import UpstreamError
 from infra.core.network import default_client
 from infra.core.validation import require_identifier, require_text

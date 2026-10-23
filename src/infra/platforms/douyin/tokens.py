@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 import httpx
+
 from infra.core.errors import UpstreamError
 from infra.core.network import default_client
 from infra.platforms.base import PlatformAdapter
