@@ -11,3 +11,9 @@ class PlatformAdapter(ABC):
     @abstractmethod
     async def ping(self) -> bool:
         """探测上游可用性。"""
+
+    async def aclose(self) -> None:
+        """关闭适配器持有的 HTTP 客户端。"""
+        client = getattr(self, "_client", None)
+        if client is not None:
+            await client.aclose()

@@ -55,12 +55,15 @@ class DouyinAdapter(PlatformAdapter):
 
     async def gen_ttwid(self) -> str:
         cfg = _load_config()
-        resp = await self._client.post(
-            cfg["ttwid_url"],
-            content=cfg["ttwid_data"],
-            headers={"Content-Type": "application/json; charset=utf-8"},
-        )
-        resp.raise_for_status()
+        try:
+            resp = await self._client.post(
+                cfg["ttwid_url"],
+                content=cfg["ttwid_data"],
+                headers={"Content-Type": "application/json; charset=utf-8"},
+            )
+            resp.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise UpstreamError(f"ttwid request failed: {exc}") from exc
         ttwid = resp.cookies.get("ttwid")
         if ttwid is None:
             raise UpstreamError("ttwid not found in response")
@@ -78,24 +81,33 @@ class DouyinAdapter(PlatformAdapter):
                 "tspFromClient": int(time.time() * 1000),
             }
         )
-        resp = await self._client.post(
-            cfg["mstoken_url"],
-            content=payload,
-            headers={"Content-Type": "application/json; charset=utf-8"},
-        )
-        resp.raise_for_status()
+        try:
+            resp = await self._client.post(
+                cfg["mstoken_url"],
+                content=payload,
+                headers={"Content-Type": "application/json; charset=utf-8"},
+            )
+            resp.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise UpstreamError(f"msToken request failed: {exc}") from exc
         ms_token = resp.cookies.get("msToken")
         if ms_token is None or len(ms_token) not in (164, 184):
             raise UpstreamError("msToken not found or invalid in response")
         return ms_token
 
     async def gen_device_id(self) -> dict:
-        resp = await self._client.get("https://www.tiktok.com/", follow_redirects=True)
-        resp.raise_for_status()
+        try:
+            resp = await self._client.get("https://www.tiktok.com/", follow_redirects=True)
+            resp.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise UpstreamError(f"device id request failed: {exc}") from exc
         match = _TIKTOK_DEVICE_RE.search(resp.text)
         if match is None:
             raise UpstreamError("device id script not found")
-        data = json.loads(match.group(1))
+        try:
+            data = json.loads(match.group(1))
+        except ValueError as exc:
+            raise UpstreamError("device id response is not valid JSON") from exc
         wid = data.get("__DEFAULT_SCOPE__", {}).get("webapp.app-context", {}).get("wid")
         if wid is None:
             raise UpstreamError("device id (wid) not found")

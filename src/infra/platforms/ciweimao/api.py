@@ -15,6 +15,7 @@ from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from infra.core.errors import UpstreamError
 from infra.core.network import default_client
+from infra.core.validation import require_identifier, require_text
 from infra.platforms.base import PlatformAdapter
 
 _AES_IV = b"\x00" * 16
@@ -83,13 +84,18 @@ class CiweimaoAdapter(PlatformAdapter):
                 form["login_token"] = self._login_token
             if self._account:
                 form["account"] = self._account
-        resp = await self._client.post(
-            BASE_URL + endpoint,
-            data=form,
-            headers={"User-Agent": USER_AGENT, "Content-Type": "application/x-www-form-urlencoded"},
-        )
-        resp.raise_for_status()
-        result = _decrypt(resp.text, self._aes_key)
+        try:
+            resp = await self._client.post(
+                BASE_URL + endpoint,
+                data=form,
+                headers={"User-Agent": USER_AGENT, "Content-Type": "application/x-www-form-urlencoded"},
+            )
+            resp.raise_for_status()
+            result = _decrypt(resp.text, self._aes_key)
+        except httpx.HTTPError as exc:
+            raise UpstreamError(f"ciweimao {endpoint} failed: {exc}") from exc
+        except Exception as exc:
+            raise UpstreamError(f"ciweimao {endpoint} returned an invalid response") from exc
         if result.get("code") != "100000":
             raise UpstreamError(f"ciweimao {endpoint} failed: {result.get('code')} {result.get('tip')}")
         return result
@@ -102,6 +108,7 @@ class CiweimaoAdapter(PlatformAdapter):
 
     async def search(self, keyword: str, page: int = 1) -> list[dict[str, Any]]:
         """搜索（网页接口，免登录）。"""
+        keyword = require_text(keyword, "keyword", max_length=200)
         url = SEARCH_WEB_URL.format(category=quote("全部"), keyword=quote(keyword), page=page)
         try:
             resp = await self._client.get(url, headers={"Referer": "https://www.ciweimao.com/"})
@@ -135,6 +142,7 @@ class CiweimaoAdapter(PlatformAdapter):
         return books
 
     async def book(self, book_id: str) -> dict[str, Any]:
+        book_id = require_identifier(book_id, "book_id")
         try:
             resp = await self._client.get(BOOK_URL.format(book_id=book_id))
             resp.raise_for_status()
@@ -176,6 +184,7 @@ class CiweimaoAdapter(PlatformAdapter):
 
     async def catalog_api(self, book_id: str) -> list[dict[str, Any]]:
         """目录（APP API，分卷 + 章节，需登录）。"""
+        book_id = require_identifier(book_id, "book_id")
         div_result = await self._post("/book/get_division_list", {"book_id": book_id})
         divisions = (div_result.get("data") or {}).get("division_list", [])
         chapters = []
@@ -201,6 +210,7 @@ class CiweimaoAdapter(PlatformAdapter):
         return chapters
 
     async def catalog(self, book_id: str) -> list[dict[str, Any]]:
+        book_id = require_identifier(book_id, "book_id")
         try:
             resp = await self._client.get(CATALOG_URL.format(book_id=book_id))
             resp.raise_for_status()

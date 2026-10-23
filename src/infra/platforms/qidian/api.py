@@ -9,6 +9,7 @@ import httpx
 from bs4 import BeautifulSoup
 from infra.core.errors import UpstreamError
 from infra.core.network import default_client
+from infra.core.validation import require_identifier, require_text
 from infra.platforms.base import PlatformAdapter
 
 SEARCH_URL = "https://m.qidian.com/search?kw={keyword}"
@@ -78,6 +79,7 @@ class QidianAdapter(PlatformAdapter):
             return False
 
     async def search(self, keyword: str, page_index: int = 0, page_count: int = 10) -> list[dict[str, Any]]:
+        keyword = require_text(keyword, "keyword", max_length=200)
         url = SEARCH_URL.format(keyword=quote(keyword))
         try:
             resp = await self._client.get(url)
@@ -127,6 +129,7 @@ class QidianAdapter(PlatformAdapter):
         return books
 
     async def book(self, book_id: str) -> dict[str, Any]:
+        book_id = require_identifier(book_id, "book_id")
         try:
             resp = await self._client.get(BOOK_URL.format(book_id=book_id))
             resp.raise_for_status()
@@ -144,6 +147,7 @@ class QidianAdapter(PlatformAdapter):
         }
 
     async def catalog(self, book_id: str) -> list[dict[str, Any]]:
+        book_id = require_identifier(book_id, "book_id")
         try:
             resp = await self._client.get(CATALOG_URL.format(book_id=book_id))
             resp.raise_for_status()
@@ -165,6 +169,7 @@ class QidianAdapter(PlatformAdapter):
         return chapters
 
     async def rank(self, rank_type: str = "", page: int = 1) -> list[dict[str, Any]]:
+        rank_type = require_identifier(rank_type, "rank_type") if rank_type else ""
         url = RANK_URL.format(rank_type=rank_type) if rank_type else "https://m.qidian.com/rank/"
         params = {"pageNum": page} if page > 1 else None
         try:
@@ -189,6 +194,8 @@ class QidianAdapter(PlatformAdapter):
         return books
 
     async def chapter(self, book_id: str, chapter_id: str) -> dict[str, Any]:
+        book_id = require_identifier(book_id, "book_id")
+        chapter_id = require_identifier(chapter_id, "chapter_id")
         try:
             resp = await self._client.get(CHAPTER_URL.format(book_id=book_id, chapter_id=chapter_id))
             resp.raise_for_status()

@@ -6,6 +6,7 @@ from urllib.parse import quote
 import httpx
 from infra.core.errors import UpstreamError
 from infra.core.network import default_client
+from infra.core.validation import require_identifier, require_text
 from infra.platforms.base import PlatformAdapter
 
 BASE_URL = "https://www.pixiv.net"
@@ -54,6 +55,7 @@ class PixivAdapter(PlatformAdapter):
         return data.get("body") or {}
 
     async def search_novels(self, keyword: str, page: int = 1) -> list[dict[str, Any]]:
+        keyword = require_text(keyword, "keyword", max_length=200)
         body = await self._get(f"/ajax/search/novels/{quote(keyword)}?p={page}")
         items = (body.get("novel") or {}).get("data", [])
         return [
@@ -71,6 +73,7 @@ class PixivAdapter(PlatformAdapter):
         ]
 
     async def search_artworks(self, keyword: str, page: int = 1) -> list[dict[str, Any]]:
+        keyword = require_text(keyword, "keyword", max_length=200)
         body = await self._get(f"/ajax/search/artworks/{quote(keyword)}?p={page}")
         items = (body.get("illustManga") or {}).get("data", [])
         return [
@@ -90,7 +93,7 @@ class PixivAdapter(PlatformAdapter):
         ]
 
     async def novel(self, novel_id: str) -> dict[str, Any]:
-        return await self._get(f"/ajax/novel/{novel_id}")
+        return await self._get(f"/ajax/novel/{require_identifier(novel_id, 'novel_id')}")
 
     async def artwork(self, artwork_id: str) -> dict[str, Any]:
-        return await self._get(f"/ajax/illust/{artwork_id}")
+        return await self._get(f"/ajax/illust/{require_identifier(artwork_id, 'artwork_id')}")

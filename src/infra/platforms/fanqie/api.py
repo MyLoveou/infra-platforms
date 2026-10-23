@@ -11,6 +11,7 @@ import httpx
 from bs4 import BeautifulSoup
 from infra.core.errors import UpstreamError
 from infra.core.network import default_client
+from infra.core.validation import require_identifier, require_text
 from infra.platforms.base import PlatformAdapter
 
 SEARCH_API = "https://novel.snssdk.com/api/novel/channel/homepage/search/search/v1/"
@@ -29,6 +30,7 @@ _SEARCH_AID = "1967"
 _CHARSET_PATH = Path(__file__).parent / "charset.json"
 _CODE_RANGES = ((58344, 58715), (58345, 58716))
 _SEARCH_CACHE_LIMIT = 512
+_UNAVAILABLE_CACHE_LIMIT = 512
 _DETAIL_UNAVAILABLE_TTL = 3600
 
 
@@ -71,7 +73,7 @@ class FanqieAdapter(PlatformAdapter):
         self._client = client or default_client()
         self._charset = _load_charset()
         self._search_cache: OrderedDict[str, dict[str, Any]] = OrderedDict()
-        self._unavailable: dict[str, tuple[float, str]] = {}
+        self._unavailable: OrderedDict[str, tuple[float, str]] = OrderedDict()
 
     async def ping(self) -> bool:
         try:
@@ -86,6 +88,7 @@ class FanqieAdapter(PlatformAdapter):
             return False
 
     async def search(self, keyword: str, page_index: int = 0, page_count: int = 10) -> list[dict[str, Any]]:
+        keyword = require_text(keyword, "keyword", max_length=200)
         params = {
             "device_platform": "android",
             "parent_enterfrom": "novel_channel_search.tab.",
@@ -129,6 +132,22 @@ class FanqieAdapter(PlatformAdapter):
         while len(self._search_cache) > _SEARCH_CACHE_LIMIT:
             self._search_cache.popitem(last=False)
 
+    def _cached_unavailable(self, book_id: str) -> tuple[float, str] | None:
+        cached = self._unavailable.get(book_id)
+        if cached is None:
+            return None
+        if cached[0] <= time.time():
+            self._unavailable.pop(book_id, None)
+            return None
+        self._unavailable.move_to_end(book_id)
+        return cached
+
+    def _remember_unavailable(self, book_id: str, reason: str) -> None:
+        self._unavailable[book_id] = (time.time() + _DETAIL_UNAVAILABLE_TTL, reason)
+        self._unavailable.move_to_end(book_id)
+        while len(self._unavailable) > _UNAVAILABLE_CACHE_LIMIT:
+            self._unavailable.popitem(last=False)
+
     def _fallback_book(self, book_id: str, reason: str) -> dict[str, Any]:
         raw = self._search_cache.get(book_id, {})
         title = re.sub(r"<[^>]+>", "", str(raw.get("title") or raw.get("book_name") or "")).strip()
@@ -150,8 +169,9 @@ class FanqieAdapter(PlatformAdapter):
         }
 
     async def book(self, book_id: str) -> dict[str, Any]:
-        cached = self._unavailable.get(book_id)
-        if cached is not None and cached[0] > time.time():
+        book_id = require_identifier(book_id, "book_id")
+        cached = self._cached_unavailable(book_id)
+        if cached is not None:
             return self._fallback_book(book_id, cached[1])
 
         try:
@@ -161,10 +181,7 @@ class FanqieAdapter(PlatformAdapter):
             resp.raise_for_status()
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code == 404:
-                self._unavailable[book_id] = (
-                    time.time() + _DETAIL_UNAVAILABLE_TTL,
-                    "pc_page_not_found",
-                )
+                self._remember_unavailable(book_id, "pc_page_not_found")
                 return self._fallback_book(book_id, "pc_page_not_found")
             raise UpstreamError(f"fanqie book failed: {exc}") from exc
         except httpx.HTTPError as exc:
@@ -177,13 +194,14 @@ class FanqieAdapter(PlatformAdapter):
             self._unavailable.pop(book_id, None)
             return book
 
-        self._unavailable[book_id] = (time.time() + _DETAIL_UNAVAILABLE_TTL, "pc_page_empty")
+        self._remember_unavailable(book_id, "pc_page_empty")
         book["detail_available"] = False
         book["detail_source"] = "empty"
         book["detail_error"] = "pc_page_empty"
         return book
 
     async def chapter(self, chapter_id: str) -> dict[str, Any]:
+        chapter_id = require_identifier(chapter_id, "chapter_id")
         try:
             resp = await self._client.get(READER_URL.format(chapter_id=chapter_id), headers={"User-Agent": DESKTOP_UA})
             resp.raise_for_status()
@@ -201,7 +219,7 @@ class FanqieAdapter(PlatformAdapter):
         return {"chapter_id": chapter_id, "content": "\n".join(paragraphs)}
 
     def page_url(self, book_id: str) -> str:
-        return PAGE_URL.format(book_id=book_id)
+        return PAGE_URL.format(book_id=require_identifier(book_id, "book_id"))
 
     def _decode(self, text: str) -> str:
         return _decode_text(text, self._charset)
