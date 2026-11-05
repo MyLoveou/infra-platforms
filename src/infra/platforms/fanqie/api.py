@@ -267,7 +267,7 @@ class FanqieAdapter(PlatformAdapter):
         status = ""
         m = re.search(r'"creationStatus"\s*:\s*([01])', html)
         if m:
-            status = "complete" if m.group(1) == "1" else "ongoing"
+            status = "ongoing" if m.group(1) == "1" else "complete"
 
         return {
             "book_id": book_id,
