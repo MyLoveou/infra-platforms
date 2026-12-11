@@ -23,6 +23,12 @@ jobs:
           mkdir -p .wheels
           gh release download --repo "${{ github.repository_owner }}/infra-bundle" --pattern '*.whl' --dir .wheels --clobber || true
           pip install --find-links .wheels --extra-index-url https://pypi.org/simple -e .
+      - name: Overlay sibling packages from source
+        env:
+          GH_TOKEN: ${{ secrets.INFRA_TOKEN }}
+        run: |
+          pip install --force-reinstall --no-deps \
+            "git+https://x-access-token:${GH_TOKEN}@github.com/MyLoveou/infra-core.git@main#egg=myloveou-infra-core"
       - run: ruff check .
       - run: pytest -q
       - run: python -m build --outdir dist
