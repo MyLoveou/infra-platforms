@@ -13,6 +13,7 @@ import httpx
 
 from infra.core.errors import InvalidParamsError, UpstreamError
 from infra.core.validation import require_text
+from infra.platforms.jmcomic.api import JmComicAdapter
 from infra.platforms.normalize import normalize_comic
 from infra.platforms.rules.engine import RuleEngine, RuleEngineError
 from infra.platforms.rules.model import ComicSource
@@ -31,30 +32,42 @@ class Comics:
         *,
         client: httpx.AsyncClient | None = None,
     ) -> None:
-        names = sources if sources is not None else {name: load_source(name) for name in SOURCE_NAMES}
-        self._sources: dict[str, ComicSource] = dict(names)
+        if sources is not None:
+            self._sources: dict[str, ComicSource | JmComicAdapter] = dict(sources)
+        else:
+            self._sources = {name: load_source(name) for name in SOURCE_NAMES}
+            self._sources["jmcomic"] = JmComicAdapter()
         self._client = client
         self._engines: dict[str, RuleEngine] = {}
+        self._adapters: dict[str, JmComicAdapter] = {}
 
     def platforms(self) -> list[dict[str, Any]]:
         """返回已接入的源及其能力。"""
         rows = []
         for name, source in self._sources.items():
+            if isinstance(source, JmComicAdapter):
+                actions = dict.fromkeys(ACTIONS, True)
+                domains = source.base_urls
+            else:
+                actions = {action: bool(getattr(source, action)) for action in ACTIONS}
+                domains = list(source.base_urls)
             rows.append(
                 {
                     "platform": name,
                     "name": source.name,
-                    "actions": {action: bool(getattr(source, action)) for action in ACTIONS},
+                    "actions": actions,
                     "nsfw": source.nsfw,
-                    "domains": list(source.base_urls),
+                    "domains": domains,
                 }
             )
         return rows
 
-    def _engine(self, platform: str) -> RuleEngine:
+    def _engine(self, platform: str) -> RuleEngine | JmComicAdapter:
         source = self._sources.get(platform)
         if source is None:
             raise InvalidParamsError(f"unknown comic platform: {platform}")
+        if isinstance(source, JmComicAdapter):
+            return source
         engine = self._engines.get(platform)
         if engine is None:
             engine = RuleEngine(source, self._client)
@@ -65,6 +78,9 @@ class Comics:
         for engine in self._engines.values():
             await engine.aclose()
         self._engines.clear()
+        for source in self._sources.values():
+            if isinstance(source, JmComicAdapter):
+                await source.aclose()
 
     async def __aenter__(self) -> Comics:  # noqa: PYI034
         return self

@@ -9,7 +9,7 @@ from typing import Any
 
 from infra.platforms.rules.model import ComicSource
 
-SOURCE_NAMES: tuple[str, ...] = ("mangadex", "ehentai", "jmcomic", "nhentai")
+SOURCE_NAMES: tuple[str, ...] = ("mangadex", "ehentai", "nhentai")
 
 
 def _read(name: str) -> dict[str, Any]:

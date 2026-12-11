@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import dataclasses
 import json
+import pathlib
 
 import httpx
 import pytest
@@ -12,7 +13,14 @@ import pytest
 from infra.core.errors import InvalidParamsError, UpstreamError
 from infra.platforms.comics import Comics
 from infra.platforms.rules.engine import RuleEngine, RuleEngineError
+from infra.platforms.rules.model import ComicSource
 from infra.platforms.rules.sources import SOURCE_NAMES, load_all, load_source
+
+
+def _html_rule() -> ComicSource:
+    """HTML 源规则样本（含 base64_html）；原 jmcomic 规则已改走 App API。"""
+    path = pathlib.Path(__file__).parent / "fixtures" / "jmcomic_rule.json"
+    return ComicSource.from_dict(json.loads(path.read_text(encoding="utf-8")))
 
 
 class FakeResponse:
@@ -63,8 +71,6 @@ def test_builtin_sources_load():
         assert source.search is not None
         assert source.detail is not None
     assert "api.mangadex.org" in load_source("mangadex").base_urls[0]
-    assert load_source("jmcomic").detail is not None
-    assert load_source("jmcomic").detail.base64_html is True
     assert load_source("ehentai").rate_limit == 5.0
 
 
@@ -110,7 +116,7 @@ def test_engine_unwraps_base64_html():
     html = '<div><span id="book-name">测试本</span><span class="pagecount">12</span></div>'
     encoded = base64.b64encode(html.encode()).decode()
     body = f'<script>const html = base64DecodeUtf8("{encoded}");</script>'
-    source = load_source("jmcomic")
+    source = _html_rule()
     client = FakeClient({"https://18comic.vip/album/42": FakeResponse(text=body)})
     engine = RuleEngine(source, client, sleep=_no_sleep)
 
@@ -123,7 +129,7 @@ def test_engine_unwraps_base64_html():
 
 
 def test_engine_falls_back_to_next_domain():
-    source = load_source("jmcomic")
+    source = _html_rule()
     html = '<div><span id="book-name">回退成功</span></div>'
     client = FakeClient(
         {
@@ -141,7 +147,7 @@ def test_engine_falls_back_to_next_domain():
 
 
 def test_engine_all_domains_fail():
-    source = dataclasses.replace(load_source("jmcomic"), base_urls=("https://a.test", "https://b.test"))
+    source = dataclasses.replace(_html_rule(), base_urls=("https://a.test", "https://b.test"))
     client = FakeClient({"https://a.test": httpx.ConnectError("a"), "https://b.test": httpx.ConnectError("b")})
     engine = RuleEngine(source, client, sleep=_no_sleep)
 

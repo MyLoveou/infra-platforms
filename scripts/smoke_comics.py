@@ -15,7 +15,17 @@ import time
 from typing import Any
 
 from infra.platforms.comics import Comics
+from infra.platforms.jmcomic.api import JmComicAdapter
 from infra.platforms.rules.sources import SOURCE_NAMES, load_source
+
+ALL_PLATFORMS: tuple[str, ...] = (*SOURCE_NAMES, "jmcomic")
+
+
+def _build(platforms: list[str]) -> Comics:
+    sources: dict[str, object] = {}
+    for name in platforms:
+        sources[name] = JmComicAdapter() if name == "jmcomic" else load_source(name)
+    return Comics(sources)  # type: ignore[arg-type]
 
 
 def _summary(item: dict[str, Any]) -> dict[str, Any]:
@@ -30,7 +40,7 @@ def _summary(item: dict[str, Any]) -> dict[str, Any]:
 
 
 async def run(platforms: list[str], keyword: str, limit: int) -> int:
-    comics = Comics({name: load_source(name) for name in platforms})
+    comics = _build(platforms)
     try:
         started = time.perf_counter()
         result = await comics.search(keyword, page_size=limit)
@@ -64,7 +74,7 @@ def main() -> int:
     parser.add_argument("--keyword", default="test", help="搜索词")
     parser.add_argument("--limit", type=int, default=3, help="最多打印几条")
     args = parser.parse_args()
-    platforms = list(SOURCE_NAMES) if args.all else args.platforms
+    platforms = list(ALL_PLATFORMS) if args.all else args.platforms
     if not platforms:
         parser.error("需要至少一个源，或使用 --all")
     return asyncio.run(run(platforms, args.keyword, args.limit))
