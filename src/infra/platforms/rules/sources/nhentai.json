@@ -1,7 +1,9 @@
 {
   "id": "nhentai",
   "name": "nhentai",
-  "base_urls": ["https://nhentai.net"],
+  "base_urls": [
+    "https://nhentai.net"
+  ],
   "charset": "utf-8",
   "rate_limit": 1.0,
   "nsfw": true,
@@ -19,15 +21,16 @@
       "id": "@json:$.id",
       "title": "@json:$.english_title",
       "title_jpn": "@json:$.japanese_title",
-      "cover": "@json:$.thumbnail",
       "pages": "@json:$.num_pages",
-      "language": "@json:$.language"
+      "language": "@json:$.language",
+      "cover_path": "@json:$.thumbnail"
     },
     "lists": {
       "tags": "@json:$.tags[*].name"
     },
     "derive": {
-      "url": "https://nhentai.net/g/{id}/"
+      "url": "https://nhentai.net/g/{id}/",
+      "cover": "https://t.nhentai.net/{cover_path}"
     }
   },
   "detail": {
@@ -39,14 +42,15 @@
       "title": "@json:$.title.english",
       "title_jpn": "@json:$.title.japanese",
       "pages": "@json:$.num_pages",
-      "cover": "@json:$.cover.path",
-      "category": "@json:$.category"
+      "category": "@json:$.category",
+      "cover_path": "@json:$.cover.path##(\\.webp)+$##.webp##"
     },
     "lists": {
       "tags": "@json:$.tags[*].name"
     },
     "derive": {
-      "url": "https://nhentai.net/g/{id}/"
+      "url": "https://nhentai.net/g/{id}/",
+      "cover": "https://t.nhentai.net/{cover_path}"
     }
   }
 }

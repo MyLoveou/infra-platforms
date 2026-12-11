@@ -10,9 +10,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from infra.platforms.http import BROWSER_UA
+
 DEFAULT_HEADERS: Mapping[str, str] = {
     "accept": "text/html,application/json;q=0.9,*/*;q=0.8",
     "accept-language": "zh-CN,zh;q=0.9,en;q=0.8",
+    "user-agent": BROWSER_UA,
 }
 
 FIELD_ALIASES: Mapping[str, str] = {

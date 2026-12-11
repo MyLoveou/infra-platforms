@@ -19,6 +19,7 @@ import httpx
 from bs4 import BeautifulSoup
 from bs4.element import Tag
 
+from infra.platforms.http import build_client
 from infra.platforms.rules.model import ComicSource, RequestSpec, SelectSpec
 from infra.platforms.rules.selectors import doc_items, evaluate, json_items, unique
 
@@ -114,9 +115,8 @@ class RuleEngine:
 
     def _ensure_client(self) -> httpx.AsyncClient:
         if self._client is None:
-            self._client = httpx.AsyncClient(
+            self._client = build_client(
                 timeout=self._timeout,
-                follow_redirects=True,
                 headers=self.source.headers_for(),
             )
         return self._client
