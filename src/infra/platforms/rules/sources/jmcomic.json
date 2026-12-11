@@ -1,0 +1,48 @@
+{
+  "id": "jmcomic",
+  "name": "禁漫天堂",
+  "base_urls": ["https://18comic.vip", "https://18comic.org", "https://jmcomic1.me"],
+  "charset": "utf-8",
+  "rate_limit": 1.5,
+  "nsfw": true,
+  "notes": "只走公开 HTML，不带 cookie。域名会轮换，base_urls 按顺序回退；专辑页偶尔把正文包在 base64DecodeUtf8 里，故开启 base64_html。",
+  "headers": {
+    "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
+  },
+  "search": {
+    "request": {
+      "url": "/search/photos?search_query={keyword}&page={page}"
+    },
+    "list": ".list-comic-item",
+    "fields": {
+      "id": "@css:a@href##.*/album/(\\d+).*##$1",
+      "title": "@css:#book-name",
+      "cover": "@css:img@data-original",
+      "url": "@css:a@href"
+    },
+    "lists": {
+      "tags": "@css:.tag"
+    }
+  },
+  "detail": {
+    "request": {
+      "url": "/album/{id}"
+    },
+    "base64_html": true,
+    "fields": {
+      "id": "@css:a[data-album]@data-album##(\\d+)##$1",
+      "title": "@css:#book-name",
+      "author": "@css:span[itemprop=\"author\"]",
+      "description": "@css:#intro",
+      "pages": "@css:span.pagecount",
+      "likes": "@css:#albim_likes_1"
+    },
+    "lists": {
+      "tags": "@css:span[itemprop=\"genre\"]",
+      "chapters": "@css:a[data-album]@data-album"
+    },
+    "derive": {
+      "url": "https://18comic.vip/album/{id}"
+    }
+  }
+}

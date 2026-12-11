@@ -21,3 +21,4 @@ namespaces = true
 [tool.setuptools.package-data]
 "infra.platforms.fanqie" = ["charset.json"]
 "infra.platforms.douyin" = ["token_config.json"]
+"infra.platforms.rules.sources" = ["*.json"]

@@ -1,0 +1,52 @@
+{
+  "id": "nhentai",
+  "name": "nhentai",
+  "base_urls": ["https://nhentai.net"],
+  "charset": "utf-8",
+  "rate_limit": 1.0,
+  "nsfw": true,
+  "notes": "站内 JSON 接口，无鉴权；每页 25 条。",
+  "headers": {
+    "accept": "application/json",
+    "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
+  },
+  "search": {
+    "request": {
+      "url": "/api/v2/search?query={keyword}&page={page}"
+    },
+    "list": "@json:$.result",
+    "fields": {
+      "id": "@json:$.id",
+      "title": "@json:$.english_title",
+      "title_jpn": "@json:$.japanese_title",
+      "cover": "@json:$.thumbnail",
+      "pages": "@json:$.num_pages",
+      "language": "@json:$.language"
+    },
+    "lists": {
+      "tags": "@json:$.tags[*].name"
+    },
+    "derive": {
+      "url": "https://nhentai.net/g/{id}/"
+    }
+  },
+  "detail": {
+    "request": {
+      "url": "/api/v2/galleries/{id}"
+    },
+    "fields": {
+      "id": "@json:$.id",
+      "title": "@json:$.title.english",
+      "title_jpn": "@json:$.title.japanese",
+      "pages": "@json:$.num_pages",
+      "cover": "@json:$.cover.path",
+      "category": "@json:$.category"
+    },
+    "lists": {
+      "tags": "@json:$.tags[*].name"
+    },
+    "derive": {
+      "url": "https://nhentai.net/g/{id}/"
+    }
+  }
+}

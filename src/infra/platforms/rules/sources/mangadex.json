@@ -1,0 +1,64 @@
+{
+  "id": "mangadex",
+  "name": "MangaDex",
+  "base_urls": [
+    "https://api.mangadex.org"
+  ],
+  "charset": "utf-8",
+  "rate_limit": 0.25,
+  "nsfw": true,
+  "notes": "官方公开 API，无鉴权；AUP 要求署名并注明来自 MangaDex。",
+  "headers": {
+    "accept": "application/json",
+    "user-agent": "infra-platforms/0.5 (+https://github.com/MyLoveou/infra)"
+  },
+  "search": {
+    "request": {
+      "url": "/manga?title={keyword}&limit=20&offset=0&includes[]=cover_art&order[relevance]=desc"
+    },
+    "list": "@json:$.data",
+    "fields": {
+      "id": "@json:$.id",
+      "title": "@json:$.attributes.title[*]",
+      "description": "@json:$.attributes.description[*]",
+      "status": "@json:$.attributes.status",
+      "year": "@json:$.attributes.year",
+      "language": "@json:$.attributes.originalLanguage",
+      "cover_file": "@json:$.relationships[*].attributes.fileName",
+      "updated_at": "@json:$.attributes.updatedAt",
+      "title_jpn": "@json:$.attributes.title.ja"
+    },
+    "lists": {
+      "tags": "@json:$.attributes.tags[*].attributes.name.en"
+    },
+    "derive": {
+      "url": "https://mangadex.org/title/{id}",
+      "cover": "https://uploads.mangadex.org/covers/{id}/{cover_file}"
+    }
+  },
+  "detail": {
+    "request": {
+      "url": "/manga/{id}?includes[]=cover_art&includes[]=author&includes[]=artist"
+    },
+    "fields": {
+      "id": "@json:$.id",
+      "title": "@json:$.attributes.title[*]",
+      "title_jpn": "@json:$.attributes.title.ja",
+      "description": "@json:$.attributes.description[*]",
+      "status": "@json:$.attributes.status",
+      "year": "@json:$.attributes.year",
+      "language": "@json:$.attributes.originalLanguage",
+      "cover_file": "@json:$.relationships[*].attributes.fileName",
+      "author": "@json:$.relationships[*].attributes.name",
+      "updated_at": "@json:$.attributes.updatedAt"
+    },
+    "lists": {
+      "tags": "@json:$.attributes.tags[*].attributes.name.en"
+    },
+    "derive": {
+      "url": "https://mangadex.org/title/{id}",
+      "cover": "https://uploads.mangadex.org/covers/{id}/{cover_file}"
+    },
+    "list": "@json:$.data"
+  }
+}

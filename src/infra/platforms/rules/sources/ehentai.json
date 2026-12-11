@@ -1,0 +1,58 @@
+{
+  "id": "ehentai",
+  "name": "E-Hentai",
+  "base_urls": ["https://e-hentai.org"],
+  "charset": "utf-8",
+  "rate_limit": 5.0,
+  "nsfw": true,
+  "notes": "搜索抓公开 HTML；详情用免登录的 api.php gdata（单次最多 25 条，连续 4-5 次后等 5 秒）。里站需 igneous cookie，本规则不覆盖。",
+  "headers": {
+    "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
+  },
+  "search": {
+    "request": {
+      "url": "/?f_search={keyword}&page={page}"
+    },
+    "list": "table.itr",
+    "fields": {
+      "title": "@css:.glink",
+      "gid": "@css:td.glname a@href##.*/g/(\\d+)/.*##$1",
+      "token": "@css:td.glname a@href##.*/g/\\d+/([0-9a-f]+)/.*##$1",
+      "category": "@css:td.gl1c div",
+      "posted": "@css:td.gl2c div",
+      "id": "@css:td.glname a@href##.*/g/(\\d+)/.*##$1"
+    },
+    "lists": {
+      "tags": "@css:td.gl3c div"
+    },
+    "derive": {
+      "url": "https://e-hentai.org/g/{gid}/{token}/"
+    }
+  },
+  "detail": {
+    "request": {
+      "url": "https://api.e-hentai.org/api.php",
+      "method": "POST",
+      "body": {
+        "method": "gdata",
+        "gidlist": [["{id}", "{token}"]]
+      }
+    },
+    "list": "@json:$.gmetadata",
+    "fields": {
+      "id": "@json:$.gid",
+      "title": "@json:$.title",
+      "title_jpn": "@json:$.title_jpn",
+      "category": "@json:$.category",
+      "cover": "@json:$.thumb",
+      "pages": "@json:$.filecount",
+      "size": "@json:$.filesize",
+      "rating": "@json:$.rating",
+      "posted": "@json:$.posted",
+      "author": "@json:$.uploader"
+    },
+    "lists": {
+      "tags": "@json:$.tags[*]"
+    }
+  }
+}

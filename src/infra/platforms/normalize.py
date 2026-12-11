@@ -19,6 +19,7 @@ KIND_BOOK = "book"
 KIND_VIDEO = "video"
 KIND_PRODUCT = "product"
 KIND_ARTICLE = "article"
+KIND_COMIC = "comic"
 
 
 def _first(raw: Mapping[str, Any], keys: Iterable[str], default: Any = None) -> Any:
@@ -228,6 +229,59 @@ def normalize_product(
         extra_keys=("seller_id", "shop_id", "sku_id", "sku", "category"),
         include_raw=include_raw,
     )
+    return item
+
+
+def normalize_comic(
+    platform: str,
+    raw: Mapping[str, Any],
+    *,
+    include_raw: bool = True,
+) -> dict[str, Any]:
+    """漫画元数据归一化。
+
+    `tags` 保留上游原样（E-Hentai 的标签自带 `artist:`/`parody:` 这类前缀）；
+    作者、作品、角色、系列这些分组字段放 `extra`，便于按维度检索。
+    """
+    item = normalize_item(
+        platform,
+        KIND_COMIC,
+        raw,
+        id_keys=("comic_id", "album_id", "gid", "id", "book_id"),
+        title_keys=("title", "title_jpn", "name", "book_name"),
+        creator_keys=("author", "creator", "uploader", "artist"),
+        description_keys=("description", "intro", "abstract", "summary"),
+        cover_keys=("cover", "thumb", "thumbnail", "pic", "image"),
+        url_keys=("url", "web_url"),
+        tags_keys=("tags",),
+        stats={
+            "pages": _first(raw, ("pages", "page_count", "pagesCount", "filecount", "total_photos")),
+            "views": _first(raw, ("views", "view_count", "totalViews", "viewsCount", "total_views")),
+            "likes": _first(raw, ("likes", "like_count", "totalLikes", "likesCount")),
+            "rating": _first(raw, ("rating", "score")),
+            "updated_at": _first(raw, ("updated_at", "update_date", "posted")),
+            "status": _first(raw, ("status", "finished")),
+        },
+        extra_keys=("works", "actors", "series", "parody", "category", "language", "source_domain"),
+        include_raw=include_raw,
+    )
+    if raw.get("nsfw") is not None:
+        item["nsfw"] = bool(raw["nsfw"])
+    authors = _first(raw, ("author", "creator", "uploader", "artist"))
+    if isinstance(authors, (list, tuple)):
+        item["creator"] = ", ".join(_text(author) for author in authors if _text(author))
+    chapters = raw.get("chapters")
+    if isinstance(chapters, (list, tuple)) and chapters:
+        item["chapters"] = [
+            normalize_chapter(
+                platform,
+                {**chapter, "chapter_id": chapter.get("chapter_id") or chapter.get("photo_id") or chapter.get("id")},
+                include_raw=include_raw,
+            )
+            if isinstance(chapter, Mapping)
+            else chapter
+            for chapter in chapters
+        ]
     return item
 
 
