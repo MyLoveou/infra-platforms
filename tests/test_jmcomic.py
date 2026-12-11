@@ -26,12 +26,18 @@ def _response(payload: dict[str, Any], ts: int = TS) -> httpx.Response:
     return httpx.Response(200, json=body)
 
 
-def _adapter(handler: Any, *, domains: tuple[str, ...] = ("a.example", "b.example")) -> JmComicAdapter:
+def _adapter(
+    handler: Any,
+    *,
+    domains: tuple[str, ...] = ("a.example", "b.example"),
+    use_setting: bool = False,
+) -> JmComicAdapter:
     return JmComicAdapter(
         domains=domains,
         client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
         clock=lambda: TS,
         rate_limit=0,
+        use_setting=use_setting,
     )
 
 
@@ -177,3 +183,68 @@ def test_non_200_code_raises() -> None:
     import asyncio
 
     asyncio.run(run())
+
+
+def test_setting_drives_cover_host_and_web_base() -> None:
+    """封面 CDN 与站点域名从 /setting 取，不写死。"""
+    setting = {"img_host": "https://cdn.example", "main_web_host": "example.com"}
+    search_payload = {"content": [{"id": 321, "name": "A", "author": "B", "image": None}]}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/setting":
+            return _response(setting)
+        return _response(search_payload)
+
+    async def run() -> tuple[str, str]:
+        adapter = _adapter(handler, use_setting=True)
+        try:
+            rows = await adapter.search("kw")
+        finally:
+            await adapter.aclose()
+        return rows[0]["cover"], rows[0]["url"]
+
+    import asyncio
+
+    cover, url = asyncio.run(run())
+    assert cover == "https://cdn.example/media/albums/321_3x4.jpg"
+    assert url == "https://example.com/album/321/"
+
+
+def test_setting_failure_keeps_default_host() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/setting":
+            return httpx.Response(500)
+        return _response({"content": [{"id": 9, "name": "A"}]})
+
+    async def run() -> str:
+        adapter = _adapter(handler, use_setting=True)
+        try:
+            rows = await adapter.search("kw")
+        finally:
+            await adapter.aclose()
+        return rows[0]["cover"]
+
+    import asyncio
+
+    assert asyncio.run(run()).startswith("https://cdn-msp.18comic.vip/")
+
+
+def test_fetch_cover_returns_bytes() -> None:
+    blob = b"\xff\xd8\xff" + b"0" * 16
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/setting":
+            return _response({"img_host": "https://cdn.example"})
+        assert request.url.path == "/media/albums/5_3x4.jpg"
+        return httpx.Response(200, content=blob, headers={"content-type": "image/jpeg"})
+
+    async def run() -> bytes:
+        adapter = _adapter(handler, use_setting=True)
+        try:
+            return await adapter.fetch_cover("5")
+        finally:
+            await adapter.aclose()
+
+    import asyncio
+
+    assert asyncio.run(run()) == blob

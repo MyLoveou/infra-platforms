@@ -41,6 +41,9 @@ DEFAULT_DOMAINS = (
     "www.cdnutc.me",
 )
 WEB_BASE = "https://18comic.vip"
+DEFAULT_IMG_HOST = "https://cdn-msp.18comic.vip"
+COVER_TEMPLATE = "{img_host}/media/albums/{album_id}_3x4.jpg"
+SETTING_TTL = 6 * 3600
 DOMAIN_ENV = "INFRA_JM_DOMAINS"
 
 
@@ -95,6 +98,7 @@ class JmComicAdapter:
         clock: Callable[[], int] = lambda: int(time.time()),
         rate_limit: float = 1.0,
         timeout: float = 20.0,
+        use_setting: bool = True,
     ) -> None:
         env = os.environ.get(DOMAIN_ENV, "")
         listed = tuple(item.strip() for item in env.split(",") if item.strip())
@@ -106,6 +110,10 @@ class JmComicAdapter:
         self._lock = asyncio.Lock()
         self._last_call = 0.0
         self._sleep = asyncio.sleep
+        self._use_setting = use_setting
+        self._setting: dict[str, str] = {}
+        self._setting_at = 0.0
+        self.setting_ttl = SETTING_TTL
 
     @property
     def base_urls(self) -> list[str]:
@@ -173,7 +181,50 @@ class JmComicAdapter:
             return json.loads(plain)
         raise UpstreamError(f"禁漫接口不可用：{last_error}")
 
+    @property
+    def img_host(self) -> str:
+        return self._setting.get("img_host") or DEFAULT_IMG_HOST
+
+    @property
+    def web_base(self) -> str:
+        """详情页用的站点域名，来自 /setting 的 main_web_host。"""
+        host = self._setting.get("main_web_host")
+        return f"https://{host}" if host else WEB_BASE
+
+    async def _ensure_setting(self) -> None:
+        """取 /setting 里的 CDN 与站点域名；失败就用内置常量，不影响主流程。"""
+        if not self._use_setting:
+            return
+        loop = asyncio.get_running_loop()
+        if self._setting and loop.time() - self._setting_at < self.setting_ttl:
+            return
+        try:
+            data = await self._get("/setting")
+        except UpstreamError:
+            return
+        picked = {
+            key: str(data[key])
+            for key in ("img_host", "main_web_host", "base_url", "cn_base_url")
+            if data.get(key)
+        }
+        if picked:
+            self._setting = picked
+            self._setting_at = loop.time()
+
+    def cover_url(self, comic_id: Any) -> str:
+        return COVER_TEMPLATE.format(img_host=self.img_host, album_id=comic_id)
+
+    async def fetch_cover(self, comic_id: Any) -> bytes:
+        """取封面字节；调用方负责缓存落盘。"""
+        client = self._ensure_client()
+        url = self.cover_url(comic_id)
+        response = await client.get(url, headers={"referer": f"{self.web_base}/"})
+        if response.status_code != 200:
+            raise UpstreamError(f"封面下载失败：HTTP {response.status_code}")
+        return response.content
+
     async def search(self, keyword: str, page: int = 1) -> list[dict[str, Any]]:
+        await self._ensure_setting()
         data = await self._get(
             "/search/photos", params={"search_query": keyword, "page": str(page)}
         )
@@ -181,12 +232,9 @@ class JmComicAdapter:
         return [self._from_search(item) for item in content]
 
     async def detail(self, comic_id: str, **extra: Any) -> dict[str, Any]:
+        await self._ensure_setting()
         data = await self._get("/album", params={"id": str(comic_id)})
         return self._from_album(data)
-
-    @staticmethod
-    def _cover(album_id: Any) -> str:
-        return f"{WEB_BASE}/media/albums/{album_id}_3x4.jpg"
 
     def _from_search(self, item: dict[str, Any]) -> dict[str, Any]:
         album_id = str(item.get("id", ""))
@@ -195,8 +243,8 @@ class JmComicAdapter:
             "title": item.get("name", ""),
             "author": item.get("author", ""),
             "description": item.get("description", ""),
-            "cover": item.get("image") or self._cover(album_id),
-            "url": f"{WEB_BASE}/album/{album_id}/",
+            "cover": item.get("image") or self.cover_url(album_id),
+            "url": f"{self.web_base}/album/{album_id}/",
             "category": item.get("category", ""),
             "category_sub": item.get("category_sub", ""),
             "update_at": item.get("update_at", ""),
@@ -213,8 +261,8 @@ class JmComicAdapter:
             "title": data.get("name", ""),
             "author": "、".join(str(author) for author in (data.get("author") or [])),
             "description": data.get("description", ""),
-            "cover": self._cover(album_id),
-            "url": f"{WEB_BASE}/album/{album_id}/",
+            "cover": self.cover_url(album_id),
+            "url": f"{self.web_base}/album/{album_id}/",
             "tags": tags,
             "pages": data.get("total_photos"),
             "chapters": chapters,
@@ -232,6 +280,7 @@ class JmComicAdapter:
 __all__ = [
     "APP_VERSION",
     "DEFAULT_DOMAINS",
+    "DEFAULT_IMG_HOST",
     "JmComicAdapter",
     "build_token",
     "decrypt_payload",
