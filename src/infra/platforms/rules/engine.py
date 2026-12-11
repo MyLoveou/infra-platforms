@@ -164,6 +164,21 @@ class RuleEngine:
             return self._parse(response, base)
         raise RuleEngineError(f"{self.source.id} 所有域名都请求失败：{last_error}")
 
+    async def fetch_bytes(self, url: str) -> tuple[bytes, str]:
+        """取二进制资源（封面/插图），复用源的头与限速。"""
+        if not url.startswith("http"):
+            raise RuleEngineError(f"封面地址不是绝对地址：{url}")
+        client = self._ensure_client()
+        await self._throttle()
+        try:
+            response = await client.get(url, headers=self.source.headers_for())
+        except Exception as exc:  # 网络失败统一抛引擎异常
+            raise RuleEngineError(f"下载失败：{exc}") from exc
+        if response.status_code != 200:
+            raise RuleEngineError(f"{url} 返回 {response.status_code}")
+        media_type = str(getattr(response, "headers", {}).get("content-type", "")).split(";")[0]
+        return response.content, media_type or "application/octet-stream"
+
     def _parse(self, response: Any, base: str) -> Payload:
         content = getattr(response, "content", b"") or b""
         try:

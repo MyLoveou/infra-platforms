@@ -148,6 +148,23 @@ class Comics:
             "errors": errors,
         }
 
+    async def cover(self, platform: str, comic_id: str) -> tuple[bytes, str]:
+        """取封面字节与 MIME；禁漫走 App 的 CDN，规则源按详情里的封面地址下载。"""
+        source = self._sources.get(platform)
+        if source is None:
+            raise InvalidParamsError(f"unknown comic platform: {platform}")
+        if isinstance(source, JmComicAdapter):
+            return await source.fetch_cover(comic_id), "image/jpeg"
+        engine = self._engine(platform)
+        try:
+            raw = await engine.detail(comic_id)
+            url = str(raw.get("cover") or "")
+            if not url:
+                raise RuleEngineError("详情里没有封面地址")
+            return await engine.fetch_bytes(url)
+        except RuleEngineError as exc:
+            raise UpstreamError(f"{platform} 封面获取失败：{exc}") from exc
+
     async def detail(self, platform: str, comic_id: str, **extra: Any) -> dict[str, Any]:
         """取单条详情；`extra` 用于传规则需要的附加变量（如 eh 的 token）。"""
         comic_id = str(comic_id).strip()
