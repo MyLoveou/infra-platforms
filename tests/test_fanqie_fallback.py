@@ -85,6 +85,93 @@ def test_successful_pc_page_is_marked_available():
     assert len(book["chapters"]) == 1
 
 
+def test_pc_page_cover_uses_embedded_state_not_placeholder():
+    html = r"""
+    <html><body>
+      <h1>新奥特：从捡到一个拐杖星人开始</h1>
+      <span class="author-name-text">第五红月</span>
+      <div class="page-abstract-content">简介</div>
+      <img class="book-cover-img" src="//p1-tt.byteimg.com/origin/novel-static/5cb03bd354145bc7815a5e09d4b15cfc">
+      <script>window.__INITIAL_STATE__ = {"page": {"thumbUrl": "https:\u002F\u002Fp9-novel-sign.byteimg.com\u002Fnovel-pic\u002Fp2obef8c03f0dd687395a05167df95e3b7b~tplv-resize:225:300.image?lk3s=191c1ecc&x-expires=1798956404&x-signature=abc%3D"}}</script>
+    </body></html>
+    """
+    client = FakeClient(_response(200, html))
+    adapter = FanqieAdapter(client=client)
+
+    book = asyncio.run(adapter.book("7343517555903958041"))
+
+    assert book["detail_available"] is True
+    assert book["cover"] == (
+        "https://p6-novel.byteimg.com/novel-pic/"
+        "p2obef8c03f0dd687395a05167df95e3b7b~tplv-resize:225:300.image"
+    )
+    assert "5cb03bd354145bc7815a5e09d4b15cfc" not in book["cover"]
+
+
+def test_search_cache_cover_preferred_over_page_cover():
+    html = r"""
+    <html><body>
+      <h1>书</h1>
+      <script>window.__INITIAL_STATE__ = {"page": {"thumbUrl": "https:\u002F\u002Fp6-novel-sign.byteimg.com\u002Fnovel-pic\u002Fpage-cover~tplv-resize:225:300.image?x-expires=1&x-signature=x"}}</script>
+    </body></html>
+    """
+    client = FakeClient(_response(200, html))
+    adapter = FanqieAdapter(client=client)
+    adapter._remember_search(
+        "7",
+        {
+            "title": "书",
+            "thumb_url": "https://p6-tt.bytecdn.cn/novel-pic/search-cover~tplv-shrink:640:0.image",
+        },
+    )
+
+    book = asyncio.run(adapter.book("7"))
+
+    assert book["cover"] == (
+        "https://p6-novel.byteimg.com/novel-pic/search-cover~tplv-shrink:640:0.image"
+    )
+
+
+def test_pc_page_cover_falls_back_to_thumb_uri():
+    html = r"""
+    <html><body>
+      <h1>书</h1>
+      <script>window.__INITIAL_STATE__ = {broken};</script>
+      <script>"thumbUri":"https:\u002F\u002Fp3-novel-sign.byteimg.com\u002Fnovel-pic\u002Furi-cover~tplv-resize:225:300.image?x-expires=1&x-signature=x"</script>
+    </body></html>
+    """
+    client = FakeClient(_response(200, html))
+    adapter = FanqieAdapter(client=client)
+
+    book = asyncio.run(adapter.book("8"))
+
+    assert book["cover"] == (
+        "https://p6-novel.byteimg.com/novel-pic/uri-cover~tplv-resize:225:300.image"
+    )
+
+
+def test_novels_book_returns_pc_page_cover():
+    html = r"""
+    <html><body>
+      <h1>凡人修仙传</h1>
+      <span class="author-name-text">忘语</span>
+      <img class="book-cover-img" src="//p1-tt.byteimg.com/origin/novel-static/5cb03bd354145bc7815a5e09d4b15cfc">
+      <script>window.__INITIAL_STATE__ = {"page": {"thumbUrl": "https:\u002F\u002Fp6-novel-sign.byteimg.com\u002Fnovel-pic\u002Fnovels-cover~tplv-resize:225:300.image?x-expires=1&x-signature=x"}}</script>
+    </body></html>
+    """
+    client = FakeClient(_response(200, html))
+    adapter = FanqieAdapter(client=client)
+    hub = Novels({"fanqie": adapter})
+
+    book = asyncio.run(hub.book("fanqie", "9"))
+
+    assert book["detail_available"] is True
+    assert book["detail_source"] == "pc"
+    assert book["cover"] == (
+        "https://p6-novel.byteimg.com/novel-pic/novels-cover~tplv-resize:225:300.image"
+    )
+
+
 def test_novels_book_preserves_detail_status():
     client = FakeClient(_response(404))
     adapter = FanqieAdapter(client=client)

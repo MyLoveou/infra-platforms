@@ -57,8 +57,49 @@ def _decode_text(text: str, charset: list[list[str]]) -> str:
 
 
 def _normalize_cover(url: str) -> str:
-    """番茄封面 CDN（bytecdn.cn）有防盗链，换到 byteimg.com 可直连。"""
-    return re.sub(r"-tt\.bytecdn\.cn", "-novel.byteimg.com", url or "")
+    """番茄封面地址归一化。
+
+    bytecdn.cn 有防盗链，换到 byteimg.com 可直连；详情页的签约地址只有一天有效期，
+    去掉签名参数并统一到无需 Referer 的 p6 CDN 域名，返回长期可用的封面地址。
+    """
+    url = (url or "").strip()
+    if url.startswith("//"):
+        url = "https:" + url
+    url = re.sub(r"-tt\.bytecdn\.cn", "-novel.byteimg.com", url)
+    url = re.sub(r"://p\d+-novel(?:-sign)?\.byteimg\.com", "://p6-novel.byteimg.com", url)
+    if re.search(r"[?&](?:x-signature|x-expires)=", url):
+        url = url.split("?", 1)[0]
+    return url
+
+
+_COVER_KEYS = ("thumbUrl", "thumbUri")
+_COVER_JSON_PATTERN = re.compile(r'"(?:thumbUrl|thumbUri)"\s*:\s*"((?:\\.|[^"\\])*)"')
+
+
+def _page_cover(html: str) -> str:
+    """从详情页内嵌 JSON 取真实封面，不读 img.book-cover-img（那是通用占位图）。"""
+    marker = html.find("window.__INITIAL_STATE__")
+    if marker != -1:
+        start = html.find("{", marker)
+        if start != -1:
+            try:
+                state, _ = json.JSONDecoder().raw_decode(html[start:])
+            except ValueError:
+                state = None
+            page = state.get("page") if isinstance(state, dict) else None
+            if isinstance(page, dict):
+                for key in _COVER_KEYS:
+                    value = page.get(key)
+                    if isinstance(value, str) and value.strip():
+                        return _normalize_cover(value)
+    match = _COVER_JSON_PATTERN.search(html)
+    if match is None:
+        return ""
+    try:
+        value = json.loads(f'"{match.group(1)}"')
+    except ValueError:
+        return ""
+    return _normalize_cover(str(value))
 
 
 class FanqieAdapter(PlatformAdapter):
@@ -133,6 +174,10 @@ class FanqieAdapter(PlatformAdapter):
         while len(self._search_cache) > _SEARCH_CACHE_LIMIT:
             self._search_cache.popitem(last=False)
 
+    def _search_cover(self, book_id: str) -> str:
+        raw = self._search_cache.get(book_id, {})
+        return _normalize_cover(str(raw.get("thumb_url") or raw.get("audio_thumb_uri") or ""))
+
     def _cached_unavailable(self, book_id: str) -> tuple[float, str] | None:
         cached = self._unavailable.get(book_id)
         if cached is None:
@@ -152,15 +197,12 @@ class FanqieAdapter(PlatformAdapter):
     def _fallback_book(self, book_id: str, reason: str) -> dict[str, Any]:
         raw = self._search_cache.get(book_id, {})
         title = re.sub(r"<[^>]+>", "", str(raw.get("title") or raw.get("book_name") or "")).strip()
-        cover = str(raw.get("thumb_url") or raw.get("audio_thumb_uri") or "")
-        if cover.startswith("//"):
-            cover = "https:" + cover
         return {
             "book_id": book_id,
             "book_name": title,
             "author": str(raw.get("author") or ""),
             "intro": str(raw.get("abstract") or ""),
-            "cover": _normalize_cover(cover),
+            "cover": self._search_cover(book_id),
             "word_count": raw.get("word_number") or raw.get("word_count") or 0,
             "status": "",
             "chapters": [],
@@ -190,12 +232,14 @@ class FanqieAdapter(PlatformAdapter):
 
         book = self._parse_book(resp.text, book_id)
         if book["book_name"] or book["chapters"]:
+            book["cover"] = self._search_cover(book_id) or book["cover"]
             book["detail_available"] = True
             book["detail_source"] = "pc"
             self._unavailable.pop(book_id, None)
             return book
 
         self._remember_unavailable(book_id, "pc_page_empty")
+        book["cover"] = self._search_cover(book_id) or book["cover"]
         book["detail_available"] = False
         book["detail_source"] = "empty"
         book["detail_error"] = "pc_page_empty"
@@ -274,6 +318,7 @@ class FanqieAdapter(PlatformAdapter):
             "book_name": self._decode(h1.get_text(strip=True)) if h1 else "",
             "author": self._decode(author.get_text(strip=True)) if author else "",
             "intro": self._decode(intro.get_text(strip=True)) if intro else "",
+            "cover": _page_cover(html),
             "word_count": word_count,
             "status": status,
             "chapters": chapters,
